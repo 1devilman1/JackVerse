@@ -1,0 +1,23 @@
+* text=auto
+
+*.sh text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.xml text eol=lf
+*.json text eol=lf
+*.php text eol=lf
+*.md text eol=lf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+kindle-package/extensions/JackVerse/start text eol=lf
+kindle-package/extensions/JackVerse/bin/jackcovers text eol=lf
+kindle-package/extensions/JackVerse/bin/jackpm text eol=lf
+kindle-package/extensions/JackVerse/bin/jackupdate text eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ttf binary
+kindle-package/extensions/JackVerse/bin/UtildHF binary
+kindle-package/extensions/JackVerse/bin/UtildSF binary

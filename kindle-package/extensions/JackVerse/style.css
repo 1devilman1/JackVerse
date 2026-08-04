@@ -1,0 +1,141 @@
+@font-face {
+  font-family: "Libre Baskerville";
+  src: url(assets/libre-baskerville.ttf) format("truetype");
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url(assets/inter.ttf) format("truetype");
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: "Inter", Arial, sans-serif;
+  color: #080808;
+  background: #fff;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+.container {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0 0.75rem;
+}
+
+main {
+  width: 100%;
+  padding-bottom: 2rem;
+  flex: 1;
+}
+
+.card {
+  border: 1px solid #4a4a4a;
+  border-radius: 0.5rem;
+  padding: 1rem;
+  margin-top: 1rem;
+  width: 100%;
+  max-width: 100%;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 0.5rem;
+  width: 100%;
+}
+
+.title-box {
+  flex: 1;
+}
+
+.title {
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 1rem;
+  margin-bottom: 0.25rem;
+}
+
+.author {
+  font-size: 0.75rem;
+  color: #151515;
+  font-weight: 500;
+}
+
+.description {
+  color: #101010;
+  margin-bottom: 0.75rem;
+  line-height: 1.5;
+  font-size: 0.875rem;
+}
+
+.install-button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  font-family: "Inter", Arial, sans-serif;
+  font-weight: 600;
+  border: 2px solid #080808;
+  border-radius: 0.375rem;
+  background: none;
+  color: inherit;
+  font-size: 0.875rem;
+}
+
+.install-button:disabled {
+  color: #202020;
+  border-color: #555;
+}
+
+.tag {
+  display: inline-block;
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  padding: 0.125rem 0.375rem;
+  border: 1px solid #555;
+  margin-right: 0.25rem;
+  margin-bottom: 0.3rem;
+  color: #101010;
+  font-weight: 600;
+}
+
+.icon {
+  width: 1em;
+  height: 1em;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+
+footer {
+  border-top: 1px solid #777;
+  padding: 1rem;
+  text-align: center;
+  font-size: 0.875rem;
+  color: #151515;
+  font-weight: 500;
+  width: 100%;
+}
+
+@media (min-width: 768px) {
+  main {
+    padding-left: 2rem;
+    padding-right: 2rem;
+  }
+
+  .card {
+    padding: 1.5rem;
+  }
+}

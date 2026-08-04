@@ -1,0 +1,144 @@
+#!/bin/sh
+
+set -u
+
+APP_ID="org.jackverse.store"
+CURRENT_VERSION="2.0.3"
+UPDATE_ROOT="${JACKVERSE_UPDATE_ROOT:-https://jackverse.altervista.org/updates}"
+STATE_DIR="${JACKVERSE_STATE_DIR:-/mnt/us/.jackverse}"
+SOURCE_DIR="${JACKVERSE_SOURCE_DIR:-/mnt/us/extensions/JackVerse}"
+LAUNCHER="${JACKVERSE_LAUNCHER:-/mnt/us/documents/JackVerse.sh}"
+LOG_FILE="$STATE_DIR/jackupdate.log"
+WORK_DIR="$STATE_DIR/update-$$"
+ARCHIVE="$WORK_DIR/jackverse.zip"
+VERSION_FILE="$WORK_DIR/version.txt"
+CHECKSUM_FILE="$WORK_DIR/jackverse.sha256"
+EXTRACT_DIR="$WORK_DIR/extracted"
+
+mkdir -p "$STATE_DIR"
+
+log() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >>"$LOG_FILE"
+}
+
+cleanup() {
+    [ -d "$WORK_DIR" ] && rm -rf "$WORK_DIR"
+}
+
+fail() {
+    log "ERRORE: $*"
+    cleanup
+    exit 1
+}
+
+download() {
+    url="$1"
+    destination="$2"
+    if command -v curl >/dev/null 2>&1; then
+        curl -L -f -sS --connect-timeout 20 --max-time 300 \
+            -o "$destination" "$url"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -q -O "$destination" "$url"
+    else
+        return 1
+    fi
+}
+
+mkdir -p "$WORK_DIR" "$EXTRACT_DIR" || fail "cartella temporanea non disponibile"
+log "CONTROLLO AGGIORNAMENTO: versione locale $CURRENT_VERSION"
+
+download "$UPDATE_ROOT/version.txt" "$VERSION_FILE" ||
+    fail "versione online non raggiungibile"
+
+REMOTE_VERSION="$(sed -n '1{s/[[:space:]]//g;p;}' "$VERSION_FILE")"
+case "$REMOTE_VERSION" in
+    ""|*[!0-9A-Za-z._-]*) fail "versione online non valida" ;;
+esac
+
+if [ "$REMOTE_VERSION" = "$CURRENT_VERSION" ] &&
+   [ "${1:-}" != "--force" ]; then
+    log "NESSUN AGGIORNAMENTO: $CURRENT_VERSION"
+    cleanup
+    exit 0
+fi
+
+log "DOWNLOAD: versione $REMOTE_VERSION"
+download "$UPDATE_ROOT/jackverse.zip" "$ARCHIVE" ||
+    fail "download del pacchetto non riuscito"
+download "$UPDATE_ROOT/jackverse.sha256" "$CHECKSUM_FILE" ||
+    fail "download del checksum non riuscito"
+
+EXPECTED="$(sed -n '1{s/[[:space:]].*$//;p;}' "$CHECKSUM_FILE")"
+ACTUAL="$(sha256sum "$ARCHIVE" | sed 's/[[:space:]].*$//')"
+[ -n "$EXPECTED" ] && [ "$EXPECTED" = "$ACTUAL" ] ||
+    fail "checksum SHA-256 non valido"
+
+command -v unzip >/dev/null 2>&1 ||
+    fail "comando unzip non disponibile"
+unzip -oq "$ARCHIVE" -d "$EXTRACT_DIR" ||
+    fail "estrazione non riuscita"
+
+NEW_SOURCE="$EXTRACT_DIR/extensions/JackVerse"
+NEW_LAUNCHER="$EXTRACT_DIR/documents/JackVerse.sh"
+NEW_COVER="$EXTRACT_DIR/documents/JackVerse.sh.sdr/cover.jpg"
+
+[ -f "$NEW_SOURCE/config.xml" ] ||
+    fail "config.xml mancante nel pacchetto"
+[ -f "$NEW_SOURCE/index.html" ] ||
+    fail "index.html mancante nel pacchetto"
+[ -f "$NEW_SOURCE/bin/jackupdate" ] ||
+    fail "updater mancante nel pacchetto"
+[ -f "$NEW_SOURCE/bin/jackcovers" ] ||
+    fail "gestore copertine mancante nel pacchetto"
+chmod 755 "$NEW_SOURCE/bin/jackupdate" \
+    "$NEW_SOURCE/bin/jackcovers" 2>/dev/null || true
+[ -f "$NEW_LAUNCHER" ] ||
+    fail "launcher mancante nel pacchetto"
+
+STAMP="$(date +%Y%m%d-%H%M%S)"
+BACKUP="$STATE_DIR/backups/JackVerse-before-$REMOTE_VERSION-$STAMP"
+mkdir -p "$BACKUP" || fail "backup non disponibile"
+cp -r "$SOURCE_DIR" "$BACKUP/JackVerse" ||
+    fail "backup dell'app non riuscito"
+cp "$LAUNCHER" "$BACKUP/JackVerse.sh" 2>/dev/null || true
+
+# L'updater gira tramite Utild, quindi può chiudere Mesquite senza terminare.
+lipc-set-prop -s -- com.lab126.appmgrd stop "app://$APP_ID" 2>/dev/null || true
+sleep 2
+pkill -f "mesquite -l $APP_ID" 2>/dev/null || true
+sleep 1
+
+NEXT_SOURCE="/mnt/us/extensions/JackVerse.update-$$"
+OLD_SOURCE="/mnt/us/extensions/JackVerse.previous-$$"
+rm -rf "$NEXT_SOURCE"
+mv "$NEW_SOURCE" "$NEXT_SOURCE" ||
+    fail "preparazione della nuova versione non riuscita"
+
+mv "$SOURCE_DIR" "$OLD_SOURCE" ||
+    fail "spostamento della versione precedente non riuscito"
+if ! mv "$NEXT_SOURCE" "$SOURCE_DIR"; then
+    mv "$OLD_SOURCE" "$SOURCE_DIR" 2>/dev/null || true
+    fail "attivazione della nuova versione non riuscita"
+fi
+
+cp "$NEW_LAUNCHER" "$LAUNCHER" || {
+    rm -rf "$SOURCE_DIR"
+    mv "$OLD_SOURCE" "$SOURCE_DIR" 2>/dev/null || true
+    fail "aggiornamento del launcher non riuscito"
+}
+
+if [ -f "$NEW_COVER" ]; then
+    mkdir -p "$LAUNCHER.sdr"
+    cp "$NEW_COVER" "$LAUNCHER.sdr/cover.jpg" 2>/dev/null || true
+fi
+
+chmod 755 "$SOURCE_DIR/start" "$SOURCE_DIR/bin/jackpm" \
+    "$SOURCE_DIR/bin/jackupdate" "$SOURCE_DIR/bin/jackcovers" \
+    "$LAUNCHER" 2>/dev/null || true
+rm -rf "$OLD_SOURCE"
+cleanup
+
+log "AGGIORNATO: $CURRENT_VERSION -> $REMOTE_VERSION sha256=$ACTUAL"
+sleep 2
+/bin/sh "$LAUNCHER" >/dev/null 2>&1 &
+exit 0

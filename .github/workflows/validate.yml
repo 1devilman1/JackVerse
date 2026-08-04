@@ -1,0 +1,36 @@
+name: Validate JackVerse
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check shell syntax
+        run: |
+          find kindle-package -type f \( -name '*.sh' -o -name start -o -path '*/bin/jack*' \) \
+            -print0 | xargs -0 -r -n1 sh -n
+
+      - name: Check JavaScript syntax
+        run: |
+          node --check kindle-package/extensions/JackVerse/script.js
+          node --check kindle-package/extensions/JackVerse/catalog.js
+
+      - name: Check XML syntax
+        run: |
+          python -c "import xml.etree.ElementTree as ET; ET.parse('kindle-package/extensions/JackVerse/config.xml')"
+
+      - name: Verify required files
+        run: |
+          test -f kindle-package/documents/JackVerse.sh
+          test -f kindle-package/documents/JackVerse.sh.sdr/cover.jpg
+          test -f kindle-package/extensions/JackVerse/bin/jackcovers
+          test -f kindle-package/extensions/JackVerse/bin/jackupdate

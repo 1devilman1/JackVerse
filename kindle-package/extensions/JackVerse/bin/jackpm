@@ -1,0 +1,229 @@
+#!/bin/sh
+set -u
+
+APP_DIR="${JACKVERSE_APP_DIR:-/var/local/mesquite/JackVerse}"
+STATE_DIR="${JACKVERSE_STATE_DIR:-/mnt/us/.jackverse}"
+MOUNT_ROOT="${JACKVERSE_MOUNT_ROOT:-/mnt/us}"
+BASE_URL_FILE="$APP_DIR/base-url.txt"
+INSTALLED_FILE="$STATE_DIR/installed.txt"
+LOG_FILE="$STATE_DIR/jackpm.log"
+
+mkdir -p "$STATE_DIR"
+touch "$INSTALLED_FILE"
+
+log() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >>"$LOG_FILE"
+}
+
+fail() {
+    log "ERRORE: $*"
+    exit 1
+}
+
+valid_id() {
+    case "$1" in
+        ""|*[!a-zA-Z0-9._-]*) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
+base_url() {
+    [ -f "$BASE_URL_FILE" ] || fail "base-url.txt mancante"
+    sed -n '1{s/[[:space:]]*$//;p;}' "$BASE_URL_FILE"
+}
+
+is_installed() {
+    grep -Fx "$1" "$INSTALLED_FILE" >/dev/null 2>&1
+}
+
+download() {
+    url="$1"
+    destination="$2"
+    if command -v curl >/dev/null 2>&1; then
+        curl -L -f --connect-timeout 20 --max-time 300 -o "$destination" "$url"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -O "$destination" "$url"
+    else
+        return 1
+    fi
+}
+
+device_abi() {
+    if [ -e /lib/ld-linux-armhf.so.3 ]; then
+        echo hf
+    else
+        echo sf
+    fi
+}
+
+install_package_cover() {
+    remove_file="$1"
+    shortcut="$(sed -n \
+        '\#^/mnt/us/documents/.*\.sh$#p' "$remove_file" |
+        sed -n '1p')"
+    extension_root="$(sed -n \
+        's#^\(/mnt/us/extensions/[^/]*\).*$#\1#p' "$remove_file" |
+        sed -n '1p')"
+
+    [ -n "$shortcut" ] && [ -n "$extension_root" ] || return 0
+
+    relative_root="${extension_root#/mnt/us}"
+    installed_root="$MOUNT_ROOT$relative_root"
+    cover_source=""
+    for candidate in \
+        "$installed_root"/assets/*cover*.jpg \
+        "$installed_root"/assets/*cover*.jpeg \
+        "$installed_root"/assets/*cover*.png; do
+        if [ -f "$candidate" ]; then
+            cover_source="$candidate"
+            break
+        fi
+    done
+    [ -n "$cover_source" ] || return 0
+
+    relative_shortcut="${shortcut#/mnt/us}"
+    installed_shortcut="$MOUNT_ROOT$relative_shortcut"
+    cover_dir="$installed_shortcut.sdr"
+    case "$cover_source" in
+        *.png) cover_name="cover.png" ;;
+        *) cover_name="cover.jpg" ;;
+    esac
+    cover_path="$cover_dir/$cover_name"
+
+    mkdir -p "$cover_dir" || return 0
+    cp -f "$cover_source" "$cover_path" || return 0
+    chmod 666 "$cover_path" 2>/dev/null || true
+
+    # Il catalogo Kindle può creare la voce qualche secondo dopo l'estrazione.
+    # Ripeti l'associazione affinché la copertina compaia già all'installazione.
+    if [ "$MOUNT_ROOT" = "/mnt/us" ] && command -v sqlite3 >/dev/null 2>&1; then
+        attempt=0
+        while [ "$attempt" -lt 3 ]; do
+            sqlite3 /var/local/cc.db >/dev/null 2>&1 <<EOF
+.timeout 5000
+UPDATE Entries
+SET p_cover='$cover_path', p_thumbnail='$cover_path'
+WHERE p_location='$shortcut';
+EOF
+            attempt=$((attempt + 1))
+            [ "$attempt" -lt 3 ] && sleep 3
+        done
+    fi
+}
+
+install_package() {
+    id="$1"
+    valid_id "$id" || fail "ID pacchetto non valido"
+
+    if is_installed "$id"; then
+        existing_manifest="$STATE_DIR/$id.remove"
+        if [ ! -f "$existing_manifest" ]; then
+            root="${JACKVERSE_BASE_URL:-$(base_url)}"
+            download "$root/packages/$id.remove" "$existing_manifest" ||
+                fail "download del manifesto di rimozione non riuscito"
+        fi
+        install_package_cover "$existing_manifest"
+        log "RIPARATA COPERTINA: $id"
+        exit 0
+    fi
+
+    root="${JACKVERSE_BASE_URL:-$(base_url)}"
+    work="$STATE_DIR/tmp-$id-$$"
+    archive="$work/$id.zip"
+    checksum="$work/$id.sha256"
+    remove_file="$work/$id.remove"
+    mkdir -p "$work" || fail "impossibile creare la cartella temporanea"
+
+    download "$root/packages/$id.zip" "$archive" ||
+        fail "download del pacchetto non riuscito"
+    download "$root/packages/$id.sha256" "$checksum" ||
+        fail "download del checksum non riuscito"
+    download "$root/packages/$id.remove" "$remove_file" ||
+        fail "download del manifesto di rimozione non riuscito"
+
+    expected="$(sed -n '1{s/[[:space:]].*$//;p;}' "$checksum")"
+    actual="$(sha256sum "$archive" | sed 's/[[:space:]].*$//')"
+    [ -n "$expected" ] && [ "$expected" = "$actual" ] ||
+        fail "checksum SHA-256 non valido"
+
+    command -v unzip >/dev/null 2>&1 ||
+        fail "comando unzip non disponibile"
+    unzip -oq "$archive" -d "$MOUNT_ROOT" ||
+        fail "estrazione del pacchetto non riuscita"
+
+    install_package_cover "$remove_file"
+
+    cp "$remove_file" "$STATE_DIR/$id.remove" ||
+        fail "salvataggio del manifesto non riuscito"
+    echo "$id" >>"$INSTALLED_FILE"
+    sort -u "$INSTALLED_FILE" -o "$INSTALLED_FILE" 2>/dev/null || true
+    log "INSTALLATO: $id sha256=$actual"
+    rm -rf "$work"
+}
+
+remove_package() {
+    id="$1"
+    valid_id "$id" || fail "ID pacchetto non valido"
+    manifest="$STATE_DIR/$id.remove"
+
+    # I giochi installati prima di JackVerse possono non avere ancora il
+    # manifesto locale. In quel caso recuperalo dal catalogo prima di rimuovere.
+    if [ ! -f "$manifest" ]; then
+        root="${JACKVERSE_BASE_URL:-$(base_url)}"
+        download "$root/packages/$id.remove" "$manifest" ||
+            fail "download del manifesto di rimozione non riuscito"
+    fi
+
+    # Chiudi il gioco prima di eliminarne eseguibile e collegamento.
+    extension_roots="$(sed -n \
+        's#^\(/mnt/us/extensions/[^/]*\).*$#\1#p' "$manifest" |
+        sort -u)"
+    for extension_root in $extension_roots; do
+        for stop_script in "$extension_root"/stop_*.sh; do
+            [ -f "$stop_script" ] || continue
+            /bin/sh "$stop_script" >/dev/null 2>&1 || true
+        done
+    done
+    sleep 1
+
+    while IFS= read -r path; do
+        [ -n "$path" ] || continue
+        case "$path" in
+            /mnt/us/extensions/*|/mnt/us/documents/*)
+                relative="${path#/mnt/us}"
+                target="$MOUNT_ROOT$relative"
+                rm -rf "$target" || fail "rimozione non riuscita: $target"
+                ;;
+            *)
+                fail "percorso di rimozione non consentito: $path"
+                ;;
+        esac
+    done <"$manifest"
+
+    grep -Fvx "$id" "$INSTALLED_FILE" >"$INSTALLED_FILE.new" 2>/dev/null || true
+    mv "$INSTALLED_FILE.new" "$INSTALLED_FILE"
+    rm -f "$manifest"
+    log "RIMOSSO: $id"
+}
+
+case "${1:-}" in
+    -abi)
+        device_abi
+        ;;
+    -i)
+        [ "$#" -eq 2 ] || fail "uso: jackpm -i ID"
+        install_package "$2"
+        ;;
+    -r|-u)
+        [ "$#" -eq 2 ] || fail "uso: jackpm -r ID"
+        remove_package "$2"
+        ;;
+    -l)
+        cat "$INSTALLED_FILE"
+        ;;
+    *)
+        echo "JackVerse Package Manager"
+        echo "jackpm -i ID | -r ID | -l | -abi"
+        exit 2
+        ;;
+esac

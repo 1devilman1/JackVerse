@@ -1,0 +1,77 @@
+#!/bin/sh
+
+STATE_DIR="${JACKVERSE_STATE_DIR:-/mnt/us/.jackverse}"
+STATE_FILE="$STATE_DIR/installed.txt"
+DB="/var/local/cc.db"
+
+restore_cover() {
+    shortcut="$1"
+    extension_root="$2"
+    cover_source=""
+
+    for candidate in \
+        "$extension_root"/assets/*cover*.jpg \
+        "$extension_root"/assets/*cover*.jpeg \
+        "$extension_root"/assets/*cover*.png; do
+        if [ -f "$candidate" ]; then
+            cover_source="$candidate"
+            break
+        fi
+    done
+    [ -n "$cover_source" ] || return 0
+
+    cover_dir="$shortcut.sdr"
+    case "$cover_source" in
+        *.png) cover_name="cover.png" ;;
+        *) cover_name="cover.jpg" ;;
+    esac
+    cover_path="$cover_dir/$cover_name"
+
+    mkdir -p "$cover_dir"
+    cp -f "$cover_source" "$cover_path" 2>/dev/null || return 0
+    chmod 666 "$cover_path" 2>/dev/null || true
+
+    sqlite3 "$DB" >/dev/null 2>&1 <<EOF
+.timeout 5000
+UPDATE Entries
+SET p_cover='$cover_path', p_thumbnail='$cover_path'
+WHERE p_location='$shortcut';
+EOF
+}
+
+# La copertina dell'app deve esistere sia come cover sia come icon:
+# alcuni aggiornamenti del catalogo Kindle preferiscono uno dei due nomi.
+JACKVERSE_SOURCE="/mnt/us/extensions/JackVerse/assets/jackverse-cover.jpg"
+JACKVERSE_SHORTCUT="/mnt/us/documents/JackVerse.sh"
+JACKVERSE_COVER_DIR="$JACKVERSE_SHORTCUT.sdr"
+if [ -f "$JACKVERSE_SOURCE" ]; then
+    mkdir -p "$JACKVERSE_COVER_DIR"
+    cp -f "$JACKVERSE_SOURCE" "$JACKVERSE_COVER_DIR/cover.jpg" 2>/dev/null || true
+    chmod 666 "$JACKVERSE_COVER_DIR/cover.jpg" 2>/dev/null || true
+    sqlite3 "$DB" >/dev/null 2>&1 <<EOF
+.timeout 5000
+UPDATE Entries
+SET p_cover='$JACKVERSE_COVER_DIR/cover.jpg',
+    p_thumbnail='$JACKVERSE_COVER_DIR/cover.jpg'
+WHERE p_location='$JACKVERSE_SHORTCUT';
+EOF
+fi
+
+[ -f "$STATE_FILE" ] || exit 0
+
+while IFS= read -r id; do
+    case "$id" in
+        ""|*[!a-zA-Z0-9._-]*) continue ;;
+    esac
+    manifest="$STATE_DIR/$id.remove"
+    [ -f "$manifest" ] || continue
+    shortcut="$(sed -n '\#^/mnt/us/documents/.*\.sh$#p' "$manifest" |
+        sed -n '1p')"
+    extension_root="$(sed -n \
+        's#^\(/mnt/us/extensions/[^/]*\).*$#\1#p' "$manifest" |
+        sed -n '1p')"
+    [ -n "$shortcut" ] && [ -n "$extension_root" ] || continue
+    restore_cover "$shortcut" "$extension_root"
+done <"$STATE_FILE"
+
+exit 0

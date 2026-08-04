@@ -1,0 +1,41 @@
+#!/bin/sh
+
+APP_DIR="/var/local/mesquite/JackVerse"
+STATE_DIR="/mnt/us/.jackverse"
+UTILD="$APP_DIR/bin/UtildSF"
+ICON="/mnt/us/documents/JackVerse.sh.sdr/cover.jpg"
+LOG="/mnt/us/jackverse-start.log"
+
+exec >>"$LOG" 2>&1
+echo "=== JackVerse start $(date) ==="
+
+[ -e /lib/ld-linux-armhf.so.3 ] && UTILD="$APP_DIR/bin/UtildHF"
+
+mkdir -p "$STATE_DIR"
+touch "$STATE_DIR/installed.txt"
+
+if [ -x "$APP_DIR/bin/jackpm" ]; then
+    "$APP_DIR/bin/jackpm" -abi >"$STATE_DIR/device-abi.txt"
+fi
+
+chmod 755 "$APP_DIR/bin/jackupdate" "$APP_DIR/bin/jackcovers" 2>/dev/null || true
+
+"$APP_DIR/bin/jackcovers" >/dev/null 2>&1 || true
+
+if [ -f "$ICON" ]; then
+    sqlite3 /var/local/cc.db >/dev/null 2>&1 <<EOF
+.timeout 5000
+UPDATE Entries
+SET p_cover='$ICON', p_thumbnail='$ICON'
+WHERE p_location='/mnt/us/documents/JackVerse.sh';
+EOF
+fi
+
+if [ -x "$UTILD" ] &&
+   ! pgrep -f UtildHF >/dev/null 2>&1 &&
+   ! pgrep -f UtildSF >/dev/null 2>&1; then
+    nohup "$UTILD" >/tmp/jackverse-utild.log 2>&1 &
+    sleep 1
+fi
+
+exec /usr/bin/mesquite -l org.jackverse.store -c "file://$APP_DIR/"

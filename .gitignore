@@ -1,0 +1,21 @@
+# Pacchetti di rilascio locali
+dist/
+*.zip
+*.sha256
+
+# File locali
+*.log
+*.bak
+*.backup
+*.tmp
+*~
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+
+# Vecchie varianti sostituite dalla copertina JPEG RGB
+kindle-package/documents/JackVerse.sh.sdr/cover.png
+kindle-package/extensions/JackVerse/assets/jackverse-cover.png

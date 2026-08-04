@@ -1,0 +1,46 @@
+name: Segnala un problema
+description: Errore riproducibile nell'app o durante l'installazione
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: Non inserire password, seriali, token, IP privati o credenziali.
+  - type: input
+    id: model
+    attributes:
+      label: Modello Kindle
+      placeholder: Kindle Paperwhite 5
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware e jailbreak
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versione JackVerse
+      placeholder: 2.0.3
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Passaggi per riprodurre
+      description: Scrivere cosa viene toccato e cosa accade.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Risultato atteso
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Foto, screenshot o log privi di dati personali

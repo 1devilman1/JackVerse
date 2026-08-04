@@ -1,0 +1,29 @@
+name: Proponi una funzione
+description: Suggerisci un miglioramento per JackVerse
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Esigenza
+      description: Quale problema dovrebbe risolvere?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Soluzione proposta
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - App Kindle
+        - Installazione e aggiornamenti
+        - Documentazione
+    validations:
+      required: true
